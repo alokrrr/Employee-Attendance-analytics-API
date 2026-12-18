@@ -10,6 +10,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from app import main
+from app.api.dependencies import get_current_user
 
 
 @pytest.fixture
@@ -32,9 +33,17 @@ def mongo_api():
     previous_db = main.db
     main.db = database
     try:
+        main.app.dependency_overrides[get_current_user] = lambda: {
+            "username": "integration-hr",
+            "role": "HR",
+            "emp_code": None,
+            "departments": [],
+            "password_hash": None,
+        }
         with TestClient(main.app) as api:
             yield api, database
     finally:
+        main.app.dependency_overrides.pop(get_current_user, None)
         mongo.drop_database(database_name)
         main.db = previous_db
         mongo.close()
@@ -68,7 +77,9 @@ def log(code, day, status, late=0, overtime=0, hours=8.0, half_day=False):
 
 
 def epoch_ms(year, month, day, hour, minute):
-    return int(datetime(year, month, day, hour, minute, tzinfo=timezone.utc).timestamp() * 1000)
+    return int(
+        datetime(year, month, day, hour, minute, tzinfo=timezone.utc).timestamp() * 1000
+    )
 
 
 def test_mongodb_atomic_punchout_and_regularization_history(mongo_api):
@@ -113,11 +124,14 @@ def test_mongodb_atomic_punchout_and_regularization_history(mongo_api):
     assert sorted(punch_in_statuses) == [201, 409]
     assert database.attendance_logs.find_one({"emp_code": "EMP8002"})["history"] == []
 
-    punch_in = epoch_ms(2026, 1, 5, 4, 0)
-    assert api.post(
-        "/attendance/punch-in",
-        json={"emp_code": "EMP8001", "punched_at": punch_in},
-    ).status_code == 201
+    punch_in_epoch = epoch_ms(2026, 1, 5, 4, 0)
+    assert (
+        api.post(
+            "/attendance/punch-in",
+            json={"emp_code": "EMP8001", "punched_at": punch_in_epoch},
+        ).status_code
+        == 201
+    )
 
     barrier = Barrier(2)
 
@@ -147,15 +161,17 @@ def test_mongodb_atomic_punchout_and_regularization_history(mongo_api):
         )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        corrections = list(pool.map(
-            lambda values: regularize(*values),
-            [("WFH", "hr.one"), ("ON_DUTY", "hr.two")],
-        ))
+        corrections = list(
+            pool.map(
+                lambda values: regularize(*values),
+                [("WFH", "hr.one"), ("ON_DUTY", "hr.two")],
+            )
+        )
     assert [response.status_code for response in corrections] == [200, 200]
 
     record = database.attendance_logs.find_one({"emp_code": "EMP8001"})
     assert len(record["history"]) == 2
-    assert {entry["by"] for entry in record["history"]} == {"hr.one", "hr.two"}
+    assert {entry["by"] for entry in record["history"]} == {"integration-hr"}
     assert all(isinstance(entry["at"], datetime) for entry in record["history"])
     assert record["history"][0]["changes"]["status"]["from"] == "PRESENT"
     assert record["history"][1]["changes"]["status"]["from"] in {"WFH", "ON_DUTY"}
@@ -163,17 +179,21 @@ def test_mongodb_atomic_punchout_and_regularization_history(mongo_api):
 
 def test_mongodb_monthly_and_department_summary_edge_cases(mongo_api):
     api, database = mongo_api
-    database.employees.insert_many([
-        employee("EMP8101", "Ops", "2026-07-06"),
-        employee("EMP8102", "Ops", "2026-07-06"),
-        employee("EMP8103", "Ops", "2026-08-01"),
-        employee("EMP8104", "Idle", "2026-07-01"),
-    ])
-    database.attendance_logs.insert_many([
-        log("EMP8101", "2026-07-06", "PRESENT", late=20, overtime=30, hours=8.0),
-        log("EMP8101", "2026-07-04", "PRESENT", late=10, overtime=40, hours=6.0),
-        log("EMP8102", "2026-07-07", "WFH", hours=4.49, half_day=True),
-    ])
+    database.employees.insert_many(
+        [
+            employee("EMP8101", "Ops", "2026-07-06"),
+            employee("EMP8102", "Ops", "2026-07-06"),
+            employee("EMP8103", "Ops", "2026-08-01"),
+            employee("EMP8104", "Idle", "2026-07-01"),
+        ]
+    )
+    database.attendance_logs.insert_many(
+        [
+            log("EMP8101", "2026-07-06", "PRESENT", late=20, overtime=30, hours=8.0),
+            log("EMP8101", "2026-07-04", "PRESENT", late=10, overtime=40, hours=6.0),
+            log("EMP8102", "2026-07-07", "WFH", hours=4.49, half_day=True),
+        ]
+    )
 
     monthly = api.get("/analytics/employees/EMP8101/monthly?month=2026-07")
     assert monthly.status_code == 200, monthly.text
@@ -216,16 +236,17 @@ def test_mongodb_monthly_and_department_summary_edge_cases(mongo_api):
 
 def test_mongodb_leaderboard_competition_ties_and_cutoff(mongo_api):
     api, database = mongo_api
-    database.employees.insert_many([
-        employee(f"EMP82{number:02d}", "Rank", "2026-01-01")
-        for number in range(1, 5)
-    ])
-    database.attendance_logs.insert_many([
-        log("EMP8201", "2026-07-06", "PRESENT", late=100),
-        log("EMP8202", "2026-07-06", "PRESENT", late=90),
-        log("EMP8203", "2026-07-06", "PRESENT", late=90),
-        log("EMP8204", "2026-07-06", "PRESENT", late=50),
-    ])
+    database.employees.insert_many(
+        [employee(f"EMP82{number:02d}", "Rank", "2026-01-01") for number in range(1, 5)]
+    )
+    database.attendance_logs.insert_many(
+        [
+            log("EMP8201", "2026-07-06", "PRESENT", late=100),
+            log("EMP8202", "2026-07-06", "PRESENT", late=90),
+            log("EMP8203", "2026-07-06", "PRESENT", late=90),
+            log("EMP8204", "2026-07-06", "PRESENT", late=50),
+        ]
+    )
 
     response = api.get("/analytics/leaderboard/late?month=2026-07&limit=2")
     assert response.status_code == 200, response.text
@@ -241,20 +262,24 @@ def test_mongodb_leaderboard_competition_ties_and_cutoff(mongo_api):
 
 def test_mongodb_trend_gap_fill_moving_average_and_explain(mongo_api):
     api, database = mongo_api
-    database.employees.insert_many([
-        employee("EMP8301", "Trend", "2026-07-06"),
-        employee("EMP8302", "Trend", "2026-07-08"),
-        *[
-            employee(f"EMP84{number:02d}", "Round", "2026-07-01")
-            for number in range(1, 33)
-        ],
-    ])
-    database.attendance_logs.insert_many([
-        log("EMP8301", "2026-07-06", "PRESENT"),
-        log("EMP8301", "2026-07-08", "PRESENT"),
-        log("EMP8302", "2026-07-13", "WFH", half_day=True),
-        log("EMP8401", "2026-07-06", "PRESENT"),
-    ])
+    database.employees.insert_many(
+        [
+            employee("EMP8301", "Trend", "2026-07-06"),
+            employee("EMP8302", "Trend", "2026-07-08"),
+            *[
+                employee(f"EMP84{number:02d}", "Round", "2026-07-01")
+                for number in range(1, 33)
+            ],
+        ]
+    )
+    database.attendance_logs.insert_many(
+        [
+            log("EMP8301", "2026-07-06", "PRESENT"),
+            log("EMP8301", "2026-07-08", "PRESENT"),
+            log("EMP8302", "2026-07-13", "WFH", half_day=True),
+            log("EMP8401", "2026-07-06", "PRESENT"),
+        ]
+    )
 
     response = api.get(
         "/analytics/departments/Trend/trend?from=2026-07-06&to=2026-07-13"
@@ -271,9 +296,7 @@ def test_mongodb_trend_gap_fill_moving_average_and_explain(mongo_api):
     assert items[7]["attendance_rate"] == 0.25
     assert items[7]["moving_avg_7d"] == 0.15
 
-    explain = api.get(
-        "/admin/explain/employee_monthly?emp_code=EMP8301&month=2026-07"
-    )
+    explain = api.get("/admin/explain/employee_monthly?emp_code=EMP8301&month=2026-07")
     assert explain.status_code == 200, explain.text
     explanation = explain.json()["explain"]
     cursor_explain = explanation["stages"][0]["$cursor"]
@@ -292,15 +315,12 @@ def test_mongodb_trend_gap_fill_moving_average_and_explain(mongo_api):
     assert not has_stage(explanation, "COLLSCAN")
 
     explain_trend = api.get(
-        "/admin/explain/department_trend"
-        "?department=Trend&from=2026-07-06&to=2026-07-13"
+        "/admin/explain/department_trend?department=Trend&from=2026-07-06&to=2026-07-13"
     )
     assert explain_trend.status_code == 200, explain_trend.text
     trend_explanation = explain_trend.json()["explain"]
     densify_explain = next(
-        stage
-        for stage in trend_explanation["stages"]
-        if "$_internalDensify" in stage
+        stage for stage in trend_explanation["stages"] if "$_internalDensify" in stage
     )
     assert densify_explain["nReturned"] == 8
     assert "executionTimeMillisEstimate" in densify_explain
