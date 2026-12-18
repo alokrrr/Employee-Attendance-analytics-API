@@ -178,3 +178,133 @@ and executes pytest with the real-MongoDB test environment variables.
 - Managers are limited to database-backed departments.
 - Employees are limited to their JWT/database-linked employee identity.
 - Store passwords only as Argon2id hashes.
+
+## Department attendance forecasting
+
+Data readiness: the authoritative sample contains only nine sparse attendance
+records across a few dates. It does not provide complete department-day coverage,
+so missing records cannot be treated as zero attendance or a reliable production
+training set. Real model evaluation is therefore unavailable until a sufficiently
+complete historical MongoDB dataset is supplied.
+
+The forecasting target is `department_daily_punch_in_count`: the number of
+attendance records with a punch-in and presence status for a department/date.
+Missing records are unknown, not zero attendance.
+
+Training requires at least 60 department-date observations and at least 30
+observations per department. A chronological baseline and Random Forest are
+compared using MAE, RMSE, and sMAPE.
+
+```bash
+python scripts/audit_attendance_data.py
+python scripts/train_attendance_forecast.py
+```
+
+Artifacts are stored under `artifacts/attendance_forecast/` and are ignored by Git.
+The protected endpoint is:
+
+```text
+GET /api/v1/ml/attendance-forecast?department=Engineering&horizon_days=7
+```
+
+The horizon is 1-14 days. Employees cannot access department forecasts; managers
+are restricted to authorized departments.
+
+## ML production model registry
+
+Production models are loaded from `ML_MODEL_DIR`, with a default of
+`artifacts/ml`. Synthetic forecast and anomaly artifacts remain under
+`demo_artifacts/` and are never used as production models.
+
+The registry validates model metadata, production approval, training data source,
+feature compatibility, model version, and optional artifact checksums. It caches
+valid models in memory and keeps unavailable models isolated from unrelated API
+startup.
+
+```text
+GET /api/v1/ml/status
+```
+
+The status endpoint is restricted to HR and administrators.
+
+Run a read-only real-data readiness audit with:
+
+```bash
+python scripts/audit_ml_readiness.py
+```
+
+## Attendance anomaly detection
+
+The anomaly module combines deterministic rule findings with an Isolation Forest
+model. It is decision support only: it never changes attendance records or makes
+disciplinary decisions.
+
+Synthetic anomaly generation and demonstration:
+
+```bash
+python scripts/generate_synthetic_anomalies.py
+python scripts/train_anomaly_model.py --contamination 0.05
+python scripts/demo_anomaly_detection.py
+```
+
+Synthetic files are written under `demo_data/synthetic_anomalies/`. Synthetic
+model artifacts are written under `demo_artifacts/attendance_anomaly/`. These
+paths are excluded from Git.
+
+Protected endpoint:
+
+```text
+GET /api/v1/ml/attendance-anomalies?department=Engineering&start_date=2026-01-01&end_date=2026-01-31&limit=50
+```
+
+Employees cannot access department-wide anomaly reports. Managers can access only
+authorized departments. HR and administrators can access authorized organization
+reports. Synthetic precision, recall, and F1 metrics demonstrate the software
+path only; they are not real-world model validation.
+
+## Production ML registry
+
+Production models are loaded only from `ML_MODEL_DIR`, which defaults to
+`artifacts/ml`. The registry expects separate model subdirectories:
+
+```text
+artifacts/ml/attendance_forecast/
+artifacts/ml/attendance_anomaly/
+```
+
+Each directory requires `model.joblib` and `metadata.json`. Production metadata
+must identify real-data training, production approval, model version, features,
+target, and an optional artifact checksum. Synthetic `demo_artifacts/` paths are
+never searched as production model locations.
+
+Protected model status endpoint:
+
+```text
+GET /api/v1/ml/status
+```
+
+The status endpoint is restricted to HR and administrators.
+
+Read-only real-data readiness audit:
+
+```bash
+python scripts/audit_ml_readiness.py
+```
+
+## Synthetic forecast demonstration
+
+The synthetic demo uses only generated department-date aggregate observations.
+It does not insert records into the employee or attendance collections.
+
+```bash
+python scripts/generate_synthetic_attendance.py
+python scripts/demo_attendance_forecast.py
+```
+
+Generated data is saved under `demo_data/synthetic_attendance/`. Synthetic
+artifacts are saved under `demo_artifacts/attendance_forecast/`. These paths are
+isolated from production model artifacts and ignored by Git.
+
+The demo prints synthetic MAE, RMSE, sMAPE, and a seven-day recursive forecast,
+and writes `synthetic_forecast.png`. These metrics demonstrate the software path
+on synthetic data only; they do not estimate real-world model accuracy.

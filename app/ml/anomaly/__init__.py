@@ -1,0 +1,1 @@
+"""Attendance anomaly detection package."""
