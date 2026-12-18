@@ -16,22 +16,28 @@ attendance regularization, and organization analytics.
 
 ## Stack
 
-Python 3.11+, FastAPI, Pydantic 2, PyMongo, MongoDB 6+, PyJWT, Argon2, Pytest.
+Python 3.12, FastAPI, Pydantic 2, PyMongo, MongoDB 6+, PyJWT, Argon2, Pytest.
 
 ## Architecture
 
-The application keeps API routing in `app/api`, configuration and security in `app/core`,
-MongoDB setup in `app/database`, Pydantic contracts in `app/schemas`, and MongoDB
-operations in the existing service-oriented `app/main.py`. Legacy route handlers are
-kept while versioned `/api/v1` compatibility and security routes are being expanded.
+The application keeps route handlers in `app/routes` and `app/api/v1/routes`,
+configuration and security in `app/core`, MongoDB setup in `app/database`,
+Pydantic contracts in `app/schemas`, MongoDB operations in `app/repositories`,
+business workflows in `app/services`, and aggregation pipeline builders in
+`app/pipelines`. Legacy routes remain available with authentication and role checks.
 
 ```text
 app/
   api/dependencies.py
-  api/v1/routes/{auth,attendance,analytics,admin}.py
+  api/v1/routes/{auth,employees,attendance,analytics,admin}.py
   core/{config,security,logging}.py
   database/mongodb.py
+  pipelines/analytics.py
+  repositories/{employee_repository,attendance_repository,analytics_repository,user_repository}.py
   schemas/auth.py
+  schemas/attendance.py
+  services/{employee_service,attendance_service,analytics_service}.py
+  routes/legacy.py
   main.py
 scripts/create_admin.py
 tests/
@@ -111,6 +117,9 @@ cp .env.example .env
 docker compose up --build
 ```
 
+The API is published on port 8000 by default. Set `API_PORT=18000` in
+the shell or `.env` file if port 8000 is already in use.
+
 MongoDB data persists in the `mongo_data` volume. Configure secrets and CORS using
 environment variables or a `.env` file.
 
@@ -120,7 +129,7 @@ environment variables or a `.env` file.
 |---|---|---|
 | `MONGO_URI` | MongoDB connection URI | `mongodb://localhost:27017` |
 | `MONGO_DB` | Database name | `attendance_db` |
-| `JWT_SECRET` | JWT signing key | Development-only fallback |
+| `JWT_SECRET` | JWT signing key | Required; no default |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | Access-token lifetime | `60` |
 | `CORS_ORIGINS` | Comma-separated browser origins | `http://localhost:3000` |
 | `ENVIRONMENT` | Runtime environment | `development` |
@@ -145,7 +154,9 @@ python -m ruff format --check .
 
 Unit and mock tests run without MongoDB. Real integration/concurrency tests run only
 when `MONGO_TEST_URI` and `MONGO_TEST_ALLOW_DROP=1` are set. Each test creates and
-drops an isolated database.
+drops a uniquely named `attendance_test_<uuid>` database. The fixture refuses
+non-local MongoDB hosts and URI database names outside the `attendance_test`
+convention. It does not print connection credentials or fall back to `mongomock`.
 
 ## GitHub Actions
 

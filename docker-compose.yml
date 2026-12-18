@@ -11,10 +11,12 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
 
   api:
     build: .
     restart: unless-stopped
+    init: true
     environment:
       MONGO_URI: mongodb://mongo:27017
       MONGO_DB: attendance_db
@@ -23,7 +25,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       ENVIRONMENT: ${ENVIRONMENT:-development}
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     depends_on:
       mongo:
         condition: service_healthy
@@ -32,6 +34,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 10s
 
 volumes:
   mongo_data:
