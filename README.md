@@ -152,6 +152,12 @@ python -m ruff check .
 python -m ruff format --check .
 ```
 
+Development tools are declared separately:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
 Unit and mock tests run without MongoDB. Real integration/concurrency tests run only
 when `MONGO_TEST_URI` and `MONGO_TEST_ALLOW_DROP=1` are set. Each test creates and
 drops a uniquely named `attendance_test_<uuid>` database. The fixture refuses

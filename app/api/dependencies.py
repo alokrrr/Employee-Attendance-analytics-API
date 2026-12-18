@@ -1,21 +1,22 @@
 """FastAPI authentication and authorization dependencies."""
 
-from typing import Iterable
+from collections.abc import Iterable
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 
 from app.core.security import decode_access_token
+from app.repositories.user_repository import UserRepository
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
 
 def get_db():
-    """Return the active application database, including test replacements."""
-    from app import main
+    """Return the active application database."""
+    from app.database.mongodb import get_database
 
-    return main.db
+    return get_database()
 
 
 def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
@@ -30,9 +31,7 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
 
     db = get_db()
     username = payload.get("sub")
-    user = (
-        db.users.find_one({"username": username, "active": True}) if username else None
-    )
+    user = UserRepository(db).find_active_by_username(username) if username else None
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -45,7 +44,6 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
         "role": user["role"],
         "emp_code": user.get("emp_code"),
         "departments": user.get("departments", []),
-        "password_hash": user.get("password_hash"),
     }
 
 

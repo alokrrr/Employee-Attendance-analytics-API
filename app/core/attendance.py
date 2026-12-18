@@ -1,19 +1,20 @@
 """Attendance time, rounding, and serialization helpers."""
 
 import re
-from datetime import date, datetime, time, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Optional
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from fastapi import HTTPException
 
 IST = timezone(timedelta(hours=5, minutes=30))
-UTC = timezone.utc
+UTC = UTC
 PRESENCE_STATUSES = {"PRESENT", "WFH", "ON_DUTY"}
 DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 
-def normalize_datetime(dt: Optional[datetime]) -> Optional[datetime]:
+
+def normalize_datetime(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
     if dt.tzinfo is None:
@@ -26,13 +27,13 @@ def truncate_datetime(dt: datetime) -> datetime:
     return normalized.replace(microsecond=0)
 
 
-def datetime_from_epoch_ms(value: Optional[int]) -> Optional[datetime]:
+def datetime_from_epoch_ms(value: int | None) -> datetime | None:
     if value is None:
         return None
     return datetime.fromtimestamp(value // 1000, tz=UTC)
 
 
-def to_epoch_ms(dt: Optional[datetime]) -> Optional[int]:
+def to_epoch_ms(dt: datetime | None) -> int | None:
     if dt is None:
         return None
     dt = truncate_datetime(dt)
@@ -50,7 +51,7 @@ def to_ist(dt: datetime) -> datetime:
 
 
 def half_up(value: float, digits: int = 2) -> float:
-    quant = Decimal("1").scaleb(-digits)
+    quant = Decimal(1).scaleb(-digits)
     return float(Decimal(str(value)).quantize(quant, rounding=ROUND_HALF_UP))
 
 
@@ -176,10 +177,10 @@ def month_bounds(month: str) -> tuple[date, date]:
 
 
 def attendance_filter(
-    emp_code: Optional[str],
-    date_from: Optional[date],
-    date_to: Optional[date],
-    status: Optional[str],
+    emp_code: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    status: str | None,
 ) -> dict[str, Any]:
     query: dict[str, Any] = {}
     if emp_code is not None:
@@ -194,4 +195,3 @@ def attendance_filter(
     if status is not None:
         query["status"] = status
     return query
-

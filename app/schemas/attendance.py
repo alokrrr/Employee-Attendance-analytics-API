@@ -1,11 +1,12 @@
 """Pydantic request and response models for attendance operations."""
 
 from datetime import date
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
 from app.core.attendance import DATE_PATTERN
+
 
 class EmployeeIn(BaseModel):
     emp_code: str = Field(pattern=r"^EMP\d{4,6}$")
@@ -31,7 +32,7 @@ class EmployeeIn(BaseModel):
 
 class PunchInIn(BaseModel):
     emp_code: str
-    punched_at: Optional[StrictInt] = Field(
+    punched_at: StrictInt | None = Field(
         default=None, ge=100000000000, le=4102444800000
     )
     status: Literal["PRESENT", "WFH", "ON_DUTY"] = "PRESENT"
@@ -39,21 +40,17 @@ class PunchInIn(BaseModel):
 
 class PunchOutIn(BaseModel):
     emp_code: str
-    punched_at: Optional[StrictInt] = Field(
+    punched_at: StrictInt | None = Field(
         default=None, ge=100000000000, le=4102444800000
     )
 
 
 class RegularizeIn(BaseModel):
-    status: Optional[Literal["PRESENT", "ABSENT", "LEAVE", "WFH", "ON_DUTY"]] = None
-    punch_in: Optional[StrictInt] = Field(
-        default=None, ge=100000000000, le=4102444800000
-    )
-    punch_out: Optional[StrictInt] = Field(
-        default=None, ge=100000000000, le=4102444800000
-    )
+    status: Literal["PRESENT", "ABSENT", "LEAVE", "WFH", "ON_DUTY"] | None = None
+    punch_in: StrictInt | None = Field(default=None, ge=100000000000, le=4102444800000)
+    punch_out: StrictInt | None = Field(default=None, ge=100000000000, le=4102444800000)
     reason: str = Field(min_length=5, max_length=200)
-    regularized_by: Optional[str] = Field(default=None, min_length=1, max_length=50)
+    regularized_by: str | None = Field(default=None, min_length=1, max_length=50)
 
     @model_validator(mode="after")
     def reject_null_punch_times(self):
@@ -64,5 +61,3 @@ class RegularizeIn(BaseModel):
         if "punch_out" in self.model_fields_set and self.punch_out is None:
             raise ValueError("punch_out cannot be null")
         return self
-
-

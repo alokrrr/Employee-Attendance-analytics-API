@@ -7,6 +7,7 @@ from pymongo.database import Database
 
 from app.api.dependencies import get_current_user, get_db
 from app.core.security import create_access_token, verify_password
+from app.repositories.user_repository import UserRepository
 from app.schemas.auth import AuthenticatedUser, LoginRequest, TokenResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -14,7 +15,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 @router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest, database: Database = Depends(get_db)) -> TokenResponse:
-    user = database.users.find_one({"username": body.username})
+    user = UserRepository(database).find_by_username(body.username)
     if not user or user.get("active", True) is False:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

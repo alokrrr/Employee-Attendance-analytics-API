@@ -6,15 +6,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, StrictInt
 
-from app.api.dependencies import get_db, get_current_user
-from app.main import (
-    EmployeeIn,
-    PunchInIn,
-    PunchOutIn,
-    RegularizeIn,
-    serialize_attendance,
-    serialize_employee,
-)
+from app.api.dependencies import get_current_user, get_db
+from app.repositories.employee_repository import EmployeeRepository
+from app.schemas.attendance import EmployeeIn, PunchInIn, PunchOutIn, RegularizeIn
+from app.services.attendance_service import AttendanceService
+from app.services.employee_service import EmployeeService
 
 router = APIRouter(tags=["Attendance"])
 
@@ -40,14 +36,14 @@ def _employee_for_user(db, user: dict, emp_code: str | None = None) -> dict:
             raise HTTPException(
                 status_code=403, detail="employee identity is not linked"
             )
-        return db.employees.find_one({"emp_code": user["emp_code"]})
+        return EmployeeRepository(db).find_by_code(user["emp_code"])
     if emp_code:
-        return db.employees.find_one({"emp_code": emp_code})
+        return EmployeeRepository(db).find_by_code(emp_code)
     raise HTTPException(status_code=422, detail="emp_code is required")
 
 
 def _authorize_employee(db, user: dict, emp_code: str) -> dict:
-    employee = db.employees.find_one({"emp_code": emp_code})
+    employee = EmployeeRepository(db).find_by_code(emp_code)
     if not employee:
         raise HTTPException(status_code=404, detail="employee not found")
     if user["role"] == "EMPLOYEE" and user.get("emp_code") != emp_code:
@@ -65,18 +61,7 @@ def _authorize_employee(db, user: dict, emp_code: str) -> dict:
 def create_employee_v1(
     body: EmployeeIn, db=Depends(get_db), user=Depends(get_current_user)
 ):
-    if user["role"] not in {"ADMIN", "HR"}:
-        raise HTTPException(
-            status_code=403, detail="only HR or administrators can manage employees"
-        )
-    if db.employees.find_one({"emp_code": body.emp_code}):
-        raise HTTPException(status_code=409, detail="emp_code already exists")
-    doc = body.model_dump()
-    doc["created_at"] = __import__("datetime").datetime.now(
-        __import__("datetime").timezone.utc
-    )
-    db.employees.insert_one(doc)
-    return serialize_employee(doc)
+    return EmployeeService(db).create(body, user)
 
 
 @router.get("/employees")
@@ -87,36 +72,7 @@ def list_employees_v1(
     db=Depends(get_db),
     user=Depends(get_current_user),
 ):
-    query = {}
-    if user["role"] == "MANAGER":
-        query["department"] = {"$in": user.get("departments", [])}
-        if department and department not in user.get("departments", []):
-            raise HTTPException(
-                status_code=403, detail="department is outside manager authorization"
-            )
-    elif user["role"] == "EMPLOYEE":
-        if not user.get("emp_code"):
-            raise HTTPException(
-                status_code=403, detail="employee identity is not linked"
-            )
-        query["emp_code"] = user["emp_code"]
-    elif user["role"] not in {"ADMIN", "HR"}:
-        raise HTTPException(status_code=403, detail="insufficient permissions")
-    if department:
-        query["department"] = department
-    total = db.employees.count_documents(query)
-    docs = (
-        db.employees.find(query)
-        .sort("emp_code", 1)
-        .skip((page - 1) * page_size)
-        .limit(page_size)
-    )
-    return {
-        "items": [serialize_employee(item) for item in docs],
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-    }
+    return EmployeeService(db).list(department, page, page_size, user)
 
 
 @router.post("/attendance/punch-in", status_code=201)
@@ -140,9 +96,7 @@ def punch_in_v1(
     punch_body = PunchInIn(
         emp_code=emp_code, punched_at=body.punched_at, status=body.status
     )
-    from app.main import punch_in
-
-    return punch_in(punch_body, user=user)
+    return AttendanceService(db).punch_in(punch_body, user)
 
 
 @router.post("/attendance/punch-out", status_code=200)
@@ -162,9 +116,7 @@ def punch_out_v1(
         raise HTTPException(status_code=422, detail="emp_code is required")
     _authorize_employee(db, user, emp_code)
     punch_body = PunchOutIn(emp_code=emp_code, punched_at=body.punched_at)
-    from app.main import punch_out
-
-    return punch_out(punch_body, user=user)
+    return AttendanceService(db).punch_out(punch_body, user)
 
 
 @router.get("/attendance")
@@ -179,49 +131,17 @@ def list_attendance_v1(
     db=Depends(get_db),
     user=Depends(get_current_user),
 ):
-    if date_from and date_to and date_from > date_to:
-        raise HTTPException(status_code=422, detail="date_from cannot be after date_to")
-    query = {}
     if emp_code:
         _authorize_employee(db, user, emp_code)
-        query["emp_code"] = emp_code
-    elif user["role"] == "EMPLOYEE":
-        if not user.get("emp_code"):
-            raise HTTPException(
-                status_code=403, detail="employee identity is not linked"
-            )
-        query["emp_code"] = user["emp_code"]
-    elif user["role"] == "MANAGER":
-        authorized = list(
-            db.employees.find(
-                {"department": {"$in": user.get("departments", [])}}, {"emp_code": 1}
-            )
-        )
-        query["emp_code"] = {"$in": [item["emp_code"] for item in authorized]}
-    elif user["role"] not in {"ADMIN", "HR"}:
-        raise HTTPException(status_code=403, detail="insufficient permissions")
-    if date_from or date_to:
-        date_filter = {}
-        if date_from:
-            date_filter["$gte"] = date_from.isoformat()
-        if date_to:
-            date_filter["$lte"] = date_to.isoformat()
-        query["date"] = date_filter
-    if status_filter:
-        query["status"] = status_filter
-    total = db.attendance_logs.count_documents(query)
-    docs = (
-        db.attendance_logs.find(query)
-        .sort([("date", -1), ("emp_code", 1)])
-        .skip((page - 1) * page_size)
-        .limit(page_size)
+    return AttendanceService(db).list(
+        emp_code,
+        date_from,
+        date_to,
+        status_filter,
+        page,
+        page_size,
+        user,
     )
-    return {
-        "items": [serialize_attendance(item) for item in docs],
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-    }
 
 
 class V1RegularizeRequest(RegularizeIn):
@@ -244,8 +164,4 @@ def regularize_v1(
     if not employee:
         raise HTTPException(status_code=404, detail="employee not found")
     body.regularized_by = user["username"]
-    from app.main import regularize_attendance
-
-    return regularize_attendance(
-        emp_code, attendance_date=attendance_date, body=body, user=user
-    )
+    return AttendanceService(db).regularize(emp_code, attendance_date, body, user)

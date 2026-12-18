@@ -12,8 +12,21 @@ client = MongoClient(os.getenv("MONGO_URI", "mongodb://localhost:27017"))
 db: Database = client[os.getenv("MONGO_DB", "attendance_db")]
 
 
+def get_database() -> Database:
+    return db
+
+
+def set_database(database: Database) -> None:
+    global db
+    db = database
+
+
+def close_database() -> None:
+    client.close()
+
+
 def ensure_indexes(database: Database | None = None) -> None:
-    target = database or db
+    target = database if database is not None else db
     target.employees.create_index("emp_code", unique=True)
     target.employees.create_index(
         [("department", 1), ("joined_on", 1), ("emp_code", 1)]

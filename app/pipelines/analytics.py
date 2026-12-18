@@ -1,11 +1,12 @@
 """MongoDB aggregation pipeline builders."""
 
-from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Optional
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 
 from app.core.attendance import month_bounds
 
-UTC = timezone.utc
+UTC = UTC
+
 
 def month_date_strings(month: str) -> tuple[str, str]:
     start, end = month_bounds(month)
@@ -14,6 +15,8 @@ def month_date_strings(month: str) -> tuple[str, str]:
 
 def employee_monthly_pipeline(emp_code: str, month: str) -> list[dict[str, Any]]:
     month_start, month_end = month_date_strings(month)
+    ws = "$_working_start"
+    me = "$_month_end"
     weekday = {
         "$in": [
             {"$dayOfWeek": {"$dateFromString": {"dateString": "$date"}}},
@@ -59,8 +62,8 @@ def employee_monthly_pipeline(emp_code: str, month: str) -> list[dict[str, Any]]
                                                         "$add": [
                                                             {
                                                                 "$dateDiff": {
-                                                                    "startDate": "$_working_start",
-                                                                    "endDate": "$_month_end",
+                                                                    "startDate": ws,
+                                                                    "endDate": me,
                                                                     "unit": "day",
                                                                 }
                                                             },
@@ -214,7 +217,7 @@ def employee_monthly_pipeline(emp_code: str, month: str) -> list[dict[str, Any]]
 
 
 def department_summary_pipeline(
-    month: str, department: Optional[str]
+    month: str, department: str | None
 ) -> list[dict[str, Any]]:
     month_start, month_end = month_date_strings(month)
     employee_match: dict[str, Any] = {"joined_on": {"$lte": month_end}}
@@ -387,7 +390,7 @@ def department_summary_pipeline(
     ]
 
 
-def leaderboard_pipeline(month: str, department: Optional[str]) -> list[dict[str, Any]]:
+def leaderboard_pipeline(month: str, department: str | None) -> list[dict[str, Any]]:
     month_start, month_end = month_date_strings(month)
     employee_pipeline: list[dict[str, Any]] = [
         {"$match": {"$expr": {"$eq": ["$emp_code", "$$code"]}}},
@@ -644,5 +647,3 @@ def department_trend_pipeline(
             }
         },
     ]
-
-

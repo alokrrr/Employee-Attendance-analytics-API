@@ -1,21 +1,20 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
+import jwt
 import mongomock
 import pytest
-import jwt
 from fastapi.testclient import TestClient
 
 from app import main
-from app.core.security import create_access_token, hash_password
 from app.api.dependencies import get_current_user
+from app.core.security import create_access_token, hash_password
+from app.database.mongodb import set_database
 
 
 def ist_ms(ymd_hms):
     ist = timezone(timedelta(hours=5, minutes=30))
-    return int(
-        datetime(*ymd_hms, tzinfo=ist).astimezone(timezone.utc).timestamp() * 1000
-    )
+    return int(datetime(*ymd_hms, tzinfo=ist).astimezone(UTC).timestamp() * 1000)
 
 
 @pytest.fixture
@@ -25,6 +24,7 @@ def mock_db():
     )
     fake = mongomock.MongoClient()
     main.db = fake.db
+    set_database(fake.db)
     main.db.command = lambda *args, **kwargs: {"ok": 1}
     return main.db
 
@@ -694,7 +694,7 @@ def test_role_restrictions_and_malformed_expired_tokens(client):
             "emp_code": "EMP7101",
             "date": "2026-01-05",
             "status": "PRESENT",
-            "punch_in": datetime(2026, 1, 5, 4, 0, tzinfo=timezone.utc),
+            "punch_in": datetime(2026, 1, 5, 4, 0, tzinfo=UTC),
             "punch_out": None,
             "work_hours": None,
             "late_minutes": 0,
