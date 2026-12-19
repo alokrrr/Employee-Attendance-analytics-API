@@ -812,3 +812,16 @@ def test_role_restrictions_and_malformed_expired_tokens(client):
         headers={"Authorization": f"Bearer {wrong_signature}"},
     )
     assert wrong.status_code == 401
+
+
+def test_request_id_is_returned_and_provided(client):
+    response = client.get(
+        "/api/v1/health",
+        headers={"X-Request-ID": "phase4-test-request"},
+    )
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "phase4-test-request"
+
+    generated = client.get("/api/v1/health")
+    assert generated.status_code == 200
+    assert generated.headers["X-Request-ID"]

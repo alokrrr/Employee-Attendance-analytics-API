@@ -107,6 +107,9 @@ copy .env.example .env
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
+Use `--reload` only for local development. Use the Dockerfile/Uvicorn command
+without reload for containerized or production-like execution.
+
 Set `JWT_SECRET` to a long random value. Start MongoDB separately or use Docker Compose.
 
 ## Docker
@@ -122,6 +125,38 @@ the shell or `.env` file if port 8000 is already in use.
 
 MongoDB data persists in the `mongo_data` volume. Configure secrets and CORS using
 environment variables or a `.env` file.
+
+## Synthetic demo-data seeding
+
+The demo seeder creates clearly labelled synthetic employees (reserved
+`@example.test` addresses) and up to 90 days of weekday attendance. It uses
+the application employee schema and attendance calculations. Weekends have no
+generated attendance documents; a missing document is never treated as ABSENT.
+It does not seed or modify users, including the existing Admin account, and
+never deletes or overwrites employee or attendance records.
+
+Run these commands from a development Docker Compose environment after the API
+has started and initialized its unique indexes. The first command is read-only
+and is the default behavior:
+
+```bash
+docker compose exec api python scripts/seed_demo_data.py --employees 100 --attendance-days 30
+```
+
+Only insert after reviewing the dry-run summary. `--apply` also requires typing
+the exact database name at the confirmation prompt:
+
+```bash
+docker compose exec api python scripts/seed_demo_data.py --employees 100 --attendance-days 30 --apply
+```
+
+Both counts default to 100 employees and 30 attendance days. The reproducible
+random seed defaults to `20261219` and can be changed with `--seed`. The script
+refuses production or unspecified environments, production-like database names,
+and non-local MongoDB hosts. The runtime must explicitly use `ENVIRONMENT=development`,
+`local`, or `test`; the allowed MongoDB hosts are local loopback or the Compose
+`mongo` service. It also checks that the unique employee-code and
+employee/date indexes and an active `alok-admin` account exist before proceeding.
 
 ## Environment variables
 
@@ -308,3 +343,19 @@ isolated from production model artifacts and ignored by Git.
 The demo prints synthetic MAE, RMSE, sMAPE, and a seven-day recursive forecast,
 and writes `synthetic_forecast.png`. These metrics demonstrate the software path
 on synthetic data only; they do not estimate real-world model accuracy.
+
+## Frontend dashboard
+
+The React frontend is located in `frontend/`. It includes authentication,
+attendance, employees, regularization, analytics, anomaly, forecasting, and
+profile views.
+
+```bash
+cd frontend
+npm install
+npm run dev
+npm test
+npm run build
+```
+
+Docker Compose exposes the dashboard on `http://localhost:3000` by default.

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError
 
 from app.api.v1.routes.admin import router as admin_router
 from app.api.v1.routes.analytics import router as analytics_router
@@ -30,7 +31,15 @@ model_registry = ModelRegistry()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    ensure_indexes(globals()["db"])
+    try:
+        db.command("ping")
+        ensure_indexes(db)
+    except PyMongoError:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "MongoDB unavailable during startup; health remains degraded",
+        )
     if hasattr(model_registry, "load_all"):
         model_registry.load_all()
     yield
