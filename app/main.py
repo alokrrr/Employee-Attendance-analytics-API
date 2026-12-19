@@ -60,13 +60,13 @@ async def unexpected_error_handler(request: Request, exc: Exception):
 
 @app.middleware("http")
 async def request_context_middleware(request: Request, call_next):
-    request_id = request.headers.get("X-Request-ID") or str(
-        uuid.uuid4()
-    )
+    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     request_id_var.set(request_id)
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
     return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
