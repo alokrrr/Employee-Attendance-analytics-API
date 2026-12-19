@@ -5,6 +5,7 @@ import jwt
 import mongomock
 import pytest
 from fastapi.testclient import TestClient
+from pymongo.errors import ServerSelectionTimeoutError
 
 from app import main
 from app.api.dependencies import get_current_user
@@ -89,7 +90,7 @@ def test_health_and_startup_indexes(client, monkeypatch):
     )
 
     def unavailable(*args, **kwargs):
-        raise RuntimeError("database unavailable")
+        raise ServerSelectionTimeoutError("database unavailable")
 
     monkeypatch.setattr(main.db, "command", unavailable)
     response = client.get("/health")
