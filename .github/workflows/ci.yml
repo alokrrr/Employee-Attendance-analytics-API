@@ -30,7 +30,14 @@ jobs:
       - run: python -m ruff format --check .
       - run: python -m compileall -q app scripts tests
       - name: Run unit tests
-        run: python -m pytest tests/test_api.py -v
+        run: >-
+          python -m pytest
+          tests/test_api.py
+          tests/test_ml.py
+          tests/test_ml_registry.py
+          tests/test_ml_registry.py
+          tests/test_anomaly.py
+          -v
       - name: Run real MongoDB integration tests
         run: python -m pytest tests/test_mongodb_integration.py -v
         env:

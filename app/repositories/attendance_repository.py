@@ -84,3 +84,21 @@ class AttendanceRepository:
     def history(self, emp_code: str, attendance_date: str) -> list[dict[str, Any]]:
         record = self.find_by_employee_and_date(emp_code, attendance_date)
         return record.get("history", []) if record else []
+
+    def find_by_date_range(
+        self,
+        start_date: str,
+        end_date: str,
+        limit: int,
+        emp_code: str | None = None,
+    ) -> list[dict[str, Any]]:
+        query: dict[str, Any] = {
+            "date": {"$gte": start_date, "$lte": end_date},
+        }
+        if emp_code is not None:
+            query["emp_code"] = emp_code
+        return list(
+            self.database.attendance_logs.find(query)
+            .sort([("date", -1), ("emp_code", 1)])
+            .limit(limit)
+        )

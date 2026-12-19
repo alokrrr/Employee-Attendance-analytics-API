@@ -4,6 +4,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from pymongo.errors import PyMongoError
 
 from app.api.dependencies import get_current_user, get_db
 from app.schemas.attendance import (
@@ -23,7 +24,7 @@ router = APIRouter(tags=["Legacy"])
 def health(db=Depends(get_db)):
     try:
         db.command("ping")
-    except Exception as exc:
+    except PyMongoError as exc:
         raise HTTPException(status_code=503, detail="MongoDB unavailable") from exc
     return {"status": "ok"}
 

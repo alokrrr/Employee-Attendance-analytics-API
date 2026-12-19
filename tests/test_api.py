@@ -5,6 +5,7 @@ import jwt
 import mongomock
 import pytest
 from fastapi.testclient import TestClient
+from pymongo.errors import ServerSelectionTimeoutError
 
 from app import main
 from app.api.dependencies import get_current_user
@@ -89,7 +90,7 @@ def test_health_and_startup_indexes(client, monkeypatch):
     )
 
     def unavailable(*args, **kwargs):
-        raise RuntimeError("database unavailable")
+        raise ServerSelectionTimeoutError("database unavailable")
 
     monkeypatch.setattr(main.db, "command", unavailable)
     response = client.get("/health")
@@ -811,3 +812,16 @@ def test_role_restrictions_and_malformed_expired_tokens(client):
         headers={"Authorization": f"Bearer {wrong_signature}"},
     )
     assert wrong.status_code == 401
+
+
+def test_request_id_is_returned_and_provided(client):
+    response = client.get(
+        "/api/v1/health",
+        headers={"X-Request-ID": "phase4-test-request"},
+    )
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "phase4-test-request"
+
+    generated = client.get("/api/v1/health")
+    assert generated.status_code == 200
+    assert generated.headers["X-Request-ID"]

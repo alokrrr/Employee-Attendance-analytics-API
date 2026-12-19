@@ -1,7 +1,8 @@
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    ML_MODEL_DIR=/models/ml
 
 WORKDIR /app
 
@@ -12,6 +13,7 @@ COPY app ./app
 COPY scripts ./scripts
 
 RUN addgroup --system app && adduser --system --ingroup app app && chown -R app:app /app
+RUN mkdir -p /models/ml && chown -R app:app /models/ml
 USER app
 
 EXPOSE 8000

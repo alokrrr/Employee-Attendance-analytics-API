@@ -19,3 +19,7 @@ def jwt_secret() -> str:
     if not secret:
         raise RuntimeError("JWT_SECRET must be configured")
     return secret
+
+
+def ml_model_dir() -> str:
+    return os.getenv("ML_MODEL_DIR", "artifacts/ml")

@@ -12,6 +12,12 @@ from app.repositories.user_repository import UserRepository
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
 
+def get_model_registry():
+    from app import main
+
+    return main.model_registry
+
+
 def get_db():
     """Return the active application database."""
     from app.database.mongodb import get_database
