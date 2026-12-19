@@ -1,11 +1,11 @@
 """Employee Attendance & Analytics API."""
 
-from contextlib import asynccontextmanager
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.v1.routes.admin import router as admin_router
 from app.api.v1.routes.analytics import router as analytics_router
